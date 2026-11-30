@@ -54,13 +54,55 @@ const visible = (session: LoadedSession, all: boolean) => all || session.file.hi
 const messageCount = (session: LoadedSession) =>
   session.thread.messages.length + session.thread.omittedMessageCount;
 
+const relativeTime = (ms: number) => {
+  const minutes = Math.round((Date.now() - ms) / 60_000);
+  if (minutes < 1) return "just now";
+  if (minutes < 60) return `${minutes} min ago`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `${hours} ${hours === 1 ? "hour" : "hours"} ago`;
+  const days = Math.round(hours / 24);
+  return days === 1 ? "yesterday" : `${days} days ago`;
+};
+
+const SOURCE_COLORS: Record<Source, string> = { claude: "38;5;173", codex: "38;5;117", pi: "38;5;183" };
+
+const truncate = (text: string, width: number) => (text.length <= width ? text : `${text.slice(0, width - 1)}…`);
+
+// Terminal-only layout; piped output keeps the stable one-line format that scripts parse.
+const terminalRows = (
+  sessions: ReadonlyArray<{ ref: string; source: Source; title: string; mtimeMs: number; messages: number; hidden: string | null }>,
+  width: number,
+  color: boolean,
+) => {
+  const paint = (code: string, text: string) => (color ? `\x1b[${code}m${text}\x1b[0m` : text);
+  const cells = sessions.map((session) => ({
+    session,
+    when: relativeTime(session.mtimeMs),
+    count: `${session.messages} msgs${session.hidden === null ? "" : ` [${session.hidden}]`}`,
+  }));
+  const refWidth = Math.max(...cells.map((cell) => cell.session.ref.length));
+  const whenWidth = Math.max(...cells.map((cell) => cell.when.length));
+  const countWidth = Math.max(...cells.map((cell) => cell.count.length));
+  const titleWidth = Math.max(12, width - refWidth - whenWidth - countWidth - 6);
+  return cells.map(({ session, when, count }) => {
+    const id = session.ref.slice(session.source.length);
+    return [
+      paint(SOURCE_COLORS[session.source], session.source) + paint("2", id.padEnd(refWidth - session.source.length)),
+      paint("36", when.padEnd(whenWidth)),
+      paint("2", count.padEnd(countWidth)),
+      truncate(session.title, titleWidth),
+    ].join("  ");
+  });
+};
+
 const listCommand = Command.make(
   "list",
   { from: fromFlag, cwd: cwdFlag, all: allFlag, json: jsonFlag },
   Effect.fn("cli.list")(function* (input) {
     const cwd = resolveCwd(input.cwd);
     const found = yield* discoverSessions({ cwd, from: Option.getOrUndefined(input.from) });
-    const sessions = found.sessions.filter((session) => visible(session, input.all)).map((session) => ({
+    const shown = found.sessions.filter((session) => visible(session, input.all));
+    const sessions = shown.map((session) => ({
       ref: session.file.ref,
       source: session.file.source,
       title: session.title,
@@ -73,7 +115,22 @@ const listCommand = Command.make(
       return yield* Console.log(JSON.stringify({ cwd, sessions, skipped: found.skipped }, null, 2));
     }
     if (sessions.length === 0) yield* Console.log(`No sessions recorded for ${cwd}.`);
-    for (const session of sessions) {
+    if (process.stdout.isTTY && sessions.length > 0) {
+      const rows = terminalRows(
+        shown.map((session) => ({
+          ref: session.file.ref,
+          source: session.file.source,
+          title: session.title,
+          mtimeMs: session.file.mtimeMs,
+          messages: messageCount(session),
+          hidden: session.file.hidden,
+        })),
+        process.stdout.columns ?? 100,
+        process.env.NO_COLOR === undefined,
+      );
+      for (const row of rows) yield* Console.log(row);
+    }
+    for (const session of process.stdout.isTTY ? [] : sessions) {
       const hidden = session.hidden === null ? "" : ` [${session.hidden}]`;
       yield* Console.log(`${session.ref}  ${session.updatedAt}  ${session.messages} messages${hidden}  ${session.title}`);
     }
