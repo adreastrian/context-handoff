@@ -2,7 +2,7 @@
   "name": "context-handoff",
   "version": "0.1.0",
   "private": true,
-  "description": "Move a conversation between the Claude Code, Codex, and Pi CLIs. Ported from T3 Code.",
+  "description": "Move a conversation between the Claude Code, Codex, and Pi agents.",
   "license": "MIT",
   "type": "module",
   "bin": {

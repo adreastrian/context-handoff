@@ -232,7 +232,7 @@ const readCommand = Command.make(
 ).pipe(Command.withDescription("Print one item from a session, or a slice of it."));
 
 const cli = Command.make("context-handoff").pipe(
-  Command.withDescription("Move a conversation between the Claude Code, Codex, and Pi CLIs."),
+  Command.withDescription("Move a conversation between the Claude Code, Codex, and Pi agents."),
   Command.withSubcommands([listCommand, buildCommand, toCommand, readCommand]),
 );
 

@@ -1,6 +1,6 @@
 ---
 name: context-handoff
-description: Handoff between the Claude Code, Codex, and Pi CLIs. Use when the user asks you to pick up, continue, or take over another agent's session, or to move this conversation to another CLI.
+description: Handoff between Claude Code, Codex, and Pi agents, in a terminal or a desktop app. Use when the user asks you to pick up, continue, or take over another agent's session, or to move this conversation to another agent.
 ---
 
 `context-handoff` reads a Claude Code, Codex, or Pi session from disk and prints a budgeted handoff: the session's user and assistant messages, with the IDs of any it left out. Run it from the project directory. Sessions are matched to the current directory.
