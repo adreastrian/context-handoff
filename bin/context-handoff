@@ -1,0 +1,32 @@
+#!/bin/sh
+# Node strips TypeScript types only from version 24, so pick a Node 24 or later before running src/bin.ts.
+set -eu
+root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+
+major() {
+  "$1" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0
+}
+
+pick_node() {
+  if [ -n "${CONTEXT_HANDOFF_NODE:-}" ]; then
+    echo "$CONTEXT_HANDOFF_NODE"
+    return
+  fi
+  if command -v node >/dev/null 2>&1 && [ "$(major node)" -ge 24 ]; then
+    command -v node
+    return
+  fi
+  ls -d "${NVM_DIR:-$HOME/.nvm}"/versions/node/v* 2>/dev/null | sort -rV | while IFS= read -r dir; do
+    if [ "$(major "$dir/bin/node")" -ge 24 ]; then
+      echo "$dir/bin/node"
+      break
+    fi
+  done
+}
+
+node=$(pick_node)
+if [ -z "$node" ]; then
+  echo "context-handoff needs Node 24 or later. Set CONTEXT_HANDOFF_NODE to the path of one." >&2
+  exit 1
+fi
+exec "$node" "$root/src/bin.ts" "$@"
