@@ -11,9 +11,11 @@
    - Claude Code: `~/.claude/skills/context-handoff`
    - Codex and Pi: `~/.agents/skills/context-handoff`
    
+   For Pi, also link `pi/prompts/context-handoff.md` into `~/.pi/agent/prompts/`. The template gives Pi a `/context-handoff` command that shows its arguments as you type.
+
    If a `context-handoff` entry already exists there, leave it and tell the user.
 5. Tell the user:
-   - To pick up a session, ask any agent to take over Claude's, Codex's, or Pi's session. Sessions started before the install need a restart to load the skill.
+   - To pick up a session, type `/context-handoff` in Claude Code or Pi, or `$context-handoff` in Codex. Add `list` to pick from the sessions, or a CLI name for that CLI's newest session. Asking in words, such as "take over Claude's session", works too. Sessions started before the install need a restart to load the skill.
    - To move a session from a terminal, run `context-handoff to <claude|codex|pi>` in the project directory.
    - `to` passes the handoff as a command-line argument, so other processes on the machine can read it with `ps` while the target CLI runs.
 
@@ -24,6 +26,8 @@ To update, run `git pull && npm ci` in the clone.
 `context-handoff <command> --help` lists the flags. The rest of this section is what the help does not say.
 
 A reference names a session in any source: `claude:<sessionId>`, `codex:<threadId>`, or `pi:<sessionId>`.
+
+The skill reads an optional argument after its name: `list`, a source, or a reference. [SKILL.md](skills/context-handoff/SKILL.md) maps each one to a command.
 
 The handoff holds user and assistant messages only. Tool calls, tool output, attached files, and reasoning are left out. The selection keeps the latest user message, the latest assistant message, and the first user message, then fills the budget from newest to oldest. It lists the IDs of messages that did not fit, and `read` fetches one. For Codex sessions, the tool strips the `AGENTS.md` and environment blocks that Codex puts at the start of the first request.
 

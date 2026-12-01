@@ -19,6 +19,18 @@ git clone https://github.com/adreastrian/context-handoff.git && cd context-hando
 ln -s "$PWD/bin/context-handoff" ~/.local/bin/
 ln -s "$PWD/skills/context-handoff" ~/.agents/skills/   # Codex and Pi
 ln -s "$PWD/skills/context-handoff" ~/.claude/skills/   # Claude Code
+ln -s "$PWD/pi/prompts/context-handoff.md" ~/.pi/agent/prompts/   # Pi's /context-handoff command
+```
+
+## Inside an agent
+
+Type `/context-handoff` in Claude Code or Pi, or `$context-handoff` in Codex.
+
+```
+/context-handoff                # the newest session from any agent
+/context-handoff codex          # the newest Codex session
+/context-handoff list           # pick one from a numbered list
+/context-handoff claude:<id>    # that exact session
 ```
 
 ## From a terminal
