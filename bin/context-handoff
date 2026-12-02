@@ -16,7 +16,9 @@ pick_node() {
     command -v node
     return
   fi
-  ls -d "${NVM_DIR:-$HOME/.nvm}"/versions/node/v* 2>/dev/null | sort -rV | while IFS= read -r dir; do
+  # Version managers keep their Node outside PATH in non-interactive shells, so look in nvm and mise installs too.
+  mise_installs="${MISE_DATA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/mise}/installs/node"
+  ls -d "${NVM_DIR:-$HOME/.nvm}"/versions/node/v* "$mise_installs"/[0-9]* 2>/dev/null | sort -rV | while IFS= read -r dir; do
     if [ "$(major "$dir/bin/node")" -ge 24 ]; then
       echo "$dir/bin/node"
       break
