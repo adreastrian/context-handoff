@@ -4,7 +4,7 @@
 
 ## Install for a user
 
-1. Run `node --version`. The tool needs Node 24 or later. If Node is older or missing, tell the user and stop. The launcher also finds Node through nvm, or at the path in `CONTEXT_HANDOFF_NODE`.
+1. Run `node --version`. The tool needs Node 24 or later. If Node is older or missing, tell the user and stop. The launcher also finds Node installed by nvm or mise, or at the path in `CONTEXT_HANDOFF_NODE`.
 2. Clone the repository to `~/.local/share/context-handoff`, unless the user named another place, and run `npm ci` in it.
 3. Link `bin/context-handoff` into a directory on `PATH`, such as `~/.local/bin`. The step is done when `context-handoff --version` prints a version from a new shell.
 4. Link the `skills/context-handoff` folder into the skill folder of each CLI the user has (`command -v claude codex pi`). Create the skill folder when it is missing.
