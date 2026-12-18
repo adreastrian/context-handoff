@@ -64,7 +64,7 @@ const relativeTime = (ms: number) => {
   return days === 1 ? "yesterday" : `${days} days ago`;
 };
 
-const SOURCE_COLORS: Record<Source, string> = { claude: "38;5;173", codex: "38;5;117", pi: "38;5;183" };
+const SOURCE_COLORS: Record<Source, string> = { claude: "38;5;173", codex: "38;5;117", pi: "38;5;183", opencode: "38;5;114" };
 
 const truncate = (text: string, width: number) => (text.length <= width ? text : `${text.slice(0, width - 1)}…`);
 
@@ -157,9 +157,12 @@ const pickSession = Effect.fn("cli.pickSession")(function* (input: {
   }
   const cwd = process.cwd();
   const from = Option.getOrUndefined(input.from);
-  const found = yield* discoverSessions({ cwd, from });
+  const found = yield* discoverSessions({ cwd, from, newestOnly: true });
   const newest = found.sessions.find((session) => visible(session, false));
   if (newest !== undefined) return newest;
+  if (from === "opencode" && found.skipped[0]) {
+    return yield* Effect.fail(userError(`Could not read ${found.skipped[0].ref}: ${found.skipped[0].reason}.`));
+  }
   const ownSkipped = (from === undefined ? SOURCES : [from]).some((source) => ownSessionId(source) !== undefined);
   return yield* Effect.fail(
     userError(
@@ -211,7 +214,7 @@ const toCommand = Command.make(
     });
     process.exitCode = status;
   }),
-).pipe(Command.withDescription("Start claude, codex, or pi with the handoff as its first message."));
+).pipe(Command.withDescription("Start claude, codex, pi, or opencode with the handoff as its first message."));
 
 const readCommand = Command.make(
   "read",
@@ -232,7 +235,7 @@ const readCommand = Command.make(
 ).pipe(Command.withDescription("Print one item from a session, or a slice of it."));
 
 const cli = Command.make("context-handoff").pipe(
-  Command.withDescription("Move a conversation between the Claude Code, Codex, and Pi agents."),
+  Command.withDescription("Move a conversation between the Claude Code, Codex, Pi, and OpenCode agents."),
   Command.withSubcommands([listCommand, buildCommand, toCommand, readCommand]),
 );
 

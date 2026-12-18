@@ -10,8 +10,9 @@ import {
   scanFile,
   toScannerSource,
   userError,
-  type Source,
+  type FileSource,
 } from "./discover.ts";
+import { exportOpenCode } from "./opencode.ts";
 import { stripCodexPreamble } from "./messages.ts";
 import { createTranscriptJsonReader } from "./upstream/sessionJson.ts";
 import {
@@ -93,7 +94,7 @@ const linesContaining = Effect.fn("read.linesContaining")(function* (filePath: s
 
 const parseLines = Effect.fn("read.parseLines")(function* (
   filePath: string,
-  source: Source,
+  source: FileSource,
   lines: ReadonlySet<number>,
 ) {
   const ordinalKey = transcriptOrdinalKey(toScannerSource(source), filePath);
@@ -125,7 +126,7 @@ const parseLines = Effect.fn("read.parseLines")(function* (
   return records;
 });
 
-function itemText(source: Source, record: DecodedTranscriptRecord) {
+function itemText(source: FileSource, record: DecodedTranscriptRecord) {
   if (source === "claude") {
     const role = record.type === "user" || record.type === "assistant" ? record.type : (record.type ?? "record");
     return { role, text: claudeVisibleText(record).text };
@@ -145,7 +146,7 @@ function itemText(source: Source, record: DecodedTranscriptRecord) {
 const ORDINAL = /^(.+):(\d+)$/;
 
 // Files that can hold the item, most likely first: an ordinal names its file, otherwise a Codex thread spans its rollouts and their history bases.
-const candidateFiles = Effect.fn("read.candidateFiles")(function* (source: Source, sessionFilePath: string, sessionId: string, itemId: string) {
+const candidateFiles = Effect.fn("read.candidateFiles")(function* (source: FileSource, sessionFilePath: string, sessionId: string, itemId: string) {
   const ordinal = ORDINAL.exec(itemId);
   if (source !== "codex") {
     return ordinal?.[1] === "line" ? [{ filePath: sessionFilePath, line: Number(ordinal[2]) }] : [{ filePath: sessionFilePath }];
@@ -182,22 +183,7 @@ export const readItem = Effect.fn("read.readItem")(function* (input: {
   readonly maxChars: number;
 }) {
   const session = yield* resolveRef(input.ref);
-  const candidates = yield* candidateFiles(session.source, session.filePath, session.sessionId, input.itemId);
-  for (const candidate of candidates) {
-    const records = yield* Effect.gen(function* () {
-      const lines =
-        "line" in candidate && candidate.line !== undefined
-          ? [candidate.line]
-          : yield* linesContaining(candidate.filePath, Buffer.from(JSON.stringify(input.itemId)));
-      return lines.length === 0 ? [] : yield* parseLines(candidate.filePath, session.source, new Set(lines));
-    }).pipe(
-      Effect.mapError((cause) =>
-        userError(`Could not read ${candidate.filePath}: ${cause instanceof Error ? cause.message : String(cause)}`),
-      ),
-    );
-    const record = records.find((entry) => recordItemId(entry) === input.itemId);
-    if (record === undefined) continue;
-    const { role, text } = itemText(session.source, record);
+  const slice = (role: string, text: string) => {
     const offset = Math.max(0, input.offset);
     const end = Math.min(text.length, offset + Math.max(1, input.maxChars));
     return {
@@ -209,6 +195,31 @@ export const readItem = Effect.fn("read.readItem")(function* (input: {
       text: text.slice(offset, end),
       nextOffset: end < text.length ? end : null,
     };
+  };
+  const source = session.source;
+  if (source === "opencode") {
+    const data = yield* exportOpenCode(session).pipe(Effect.mapError(userError));
+    const item = data.messages.find((message) => message.itemId === input.itemId);
+    if (!item) return yield* Effect.fail(userError(`No item ${input.itemId} in ${session.ref}.`));
+    return slice(item.role, item.text);
+  }
+  const candidates = yield* candidateFiles(source, session.filePath, session.sessionId, input.itemId);
+  for (const candidate of candidates) {
+    const records = yield* Effect.gen(function* () {
+      const lines =
+        "line" in candidate && candidate.line !== undefined
+          ? [candidate.line]
+          : yield* linesContaining(candidate.filePath, Buffer.from(JSON.stringify(input.itemId)));
+      return lines.length === 0 ? [] : yield* parseLines(candidate.filePath, source, new Set(lines));
+    }).pipe(
+      Effect.mapError((cause) =>
+        userError(`Could not read ${candidate.filePath}: ${cause instanceof Error ? cause.message : String(cause)}`),
+      ),
+    );
+    const record = records.find((entry) => recordItemId(entry) === input.itemId);
+    if (record === undefined) continue;
+    const { role, text } = itemText(source, record);
+    return slice(role, text);
   }
   return yield* Effect.fail(userError(`No item ${input.itemId} in ${session.ref}.`));
 });

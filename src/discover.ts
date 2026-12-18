@@ -6,6 +6,8 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
+import type { HistoryThread } from "./messages.ts";
+import { listOpenCode, loadOpenCode, openCodeFile } from "./opencode.ts";
 import { expandHomePath, piHome, resolvePiSessionsDir } from "./upstream/paths.ts";
 import {
   CODEX_ROLLOUT_ID_PATTERN,
@@ -20,24 +22,26 @@ import {
   transcriptChunkReader,
   transcriptIdentity,
   type AgentSessionSource,
-  type AgentSessionThread,
 } from "./upstream/sessionScanner.ts";
 
-export const SOURCES = ["claude", "codex", "pi"] as const;
+export const SOURCES = ["claude", "codex", "pi", "opencode"] as const;
 export type Source = (typeof SOURCES)[number];
 
-const scannerSource: Record<Source, AgentSessionSource> = {
+export type FileSource = Exclude<Source, "opencode">;
+
+const scannerSource: Record<FileSource, AgentSessionSource> = {
   claude: "claudeAgent",
   codex: "codex",
   pi: "pi",
 };
 
-export const toScannerSource = (source: Source) => scannerSource[source];
+export const toScannerSource = (source: FileSource) => scannerSource[source];
 
 const OWN_SESSION_VARIABLE: Record<Source, string> = {
   claude: "CLAUDE_CODE_SESSION_ID",
   codex: "CODEX_THREAD_ID",
   pi: "PI_SESSION_ID",
+  opencode: "OPENCODE_SESSION_ID",
 };
 
 export const ownSessionId = (source: Source): string | undefined =>
@@ -54,7 +58,7 @@ export interface SessionFile {
 
 export interface LoadedSession {
   readonly file: SessionFile;
-  readonly thread: AgentSessionThread;
+  readonly thread: HistoryThread;
   readonly title: string;
   readonly cwd: string | null;
 }
@@ -72,7 +76,7 @@ export function parseRef(ref: string): { readonly source: Source; readonly sessi
   const sessionId = ref.slice(separator + 1).trim();
   if (separator === -1 || !SOURCES.includes(source as Source) || sessionId === "") {
     throw new HandoffError(
-      `Session reference "${ref}" must look like claude:<id>, codex:<id>, or pi:<id>.`,
+      `Session reference "${ref}" must look like claude:<id>, codex:<id>, pi:<id>, or opencode:<id>.`,
     );
   }
   return { source: source as Source, sessionId };
@@ -121,7 +125,7 @@ const parseObject = (bytes: Buffer): Record<string, unknown> | null => {
 // Reads the first record and, when given a cwd, whether any record names it in its own cwd field.
 const scanFile = Effect.fn("discover.scanFile")(function* (
   filePath: string,
-  cwd?: { readonly path: string; readonly source: Source },
+  cwd?: { readonly path: string; readonly source: FileSource },
 ) {
   const fileSystem = yield* FileSystem.FileSystem;
   const needle = cwd === undefined ? undefined : Buffer.from(JSON.stringify(cwd.path));
@@ -245,7 +249,7 @@ const piFiles = Effect.fn("discover.piFiles")(function* () {
   return files;
 });
 
-const filesOf = (source: Source) =>
+const filesOf = (source: FileSource) =>
   source === "claude" ? claudeFiles() : source === "codex" ? codexFiles() : piFiles();
 
 const rolloutKey = (filePath: string) => {
@@ -279,7 +283,7 @@ interface ScannedFile {
   readonly first: Record<string, unknown> | null;
 }
 
-const scanFiles = (files: ReadonlyArray<string>, cwd?: { readonly path: string; readonly source: Source }) =>
+const scanFiles = (files: ReadonlyArray<string>, cwd?: { readonly path: string; readonly source: FileSource }) =>
   Effect.forEach(
     files,
     (filePath) =>
@@ -292,7 +296,7 @@ const scanFiles = (files: ReadonlyArray<string>, cwd?: { readonly path: string; 
     { concurrency: 16 },
   ).pipe(Effect.map((groups) => groups.flat()));
 
-function sessionFiles(source: Source, scanned: ReadonlyArray<ScannedFile>): Array<SessionFile> {
+function sessionFiles(source: FileSource, scanned: ReadonlyArray<ScannedFile>): Array<SessionFile> {
   if (source === "claude") {
     return scanned.flatMap((file) => {
       if (!file.matched) return [];
@@ -366,6 +370,7 @@ export const loadSession = Effect.fn("discover.loadSession")(function* (
   file: SessionFile,
   codexRollouts?: ReadonlyMap<string, string>,
 ) {
+  if (file.source === "opencode") return yield* loadOpenCode(file);
   const source = toScannerSource(file.source);
   for (let attempt = 0; attempt < READ_ATTEMPTS; attempt++) {
     const stats = yield* statOption(file.filePath);
@@ -429,18 +434,38 @@ export const loadSession = Effect.fn("discover.loadSession")(function* (
 export const discoverSessions = Effect.fn("discover.discoverSessions")(function* (input: {
   readonly cwd: string;
   readonly from?: Source | undefined;
+  readonly newestOnly?: boolean;
 }) {
   const sources = input.from === undefined ? SOURCES : [input.from];
   const loaded: Array<LoadedSession> = [];
   const skipped: Array<{ readonly ref: string; readonly filePath: string; readonly reason: string }> = [];
   for (const source of sources) {
-    const scanned = yield* scanFiles(yield* filesOf(source), { path: input.cwd, source });
     const own = ownSessionId(source);
-    const files = sessionFiles(source, scanned).filter((file) => file.sessionId !== own);
-    const rollouts = source === "codex" ? yield* codexRolloutPaths() : undefined;
-    const results = yield* Effect.forEach(files, (file) => loadSession(file, rollouts), {
-      concurrency: 4,
-    });
+    let results: LoadResult[];
+    if (source === "opencode") {
+      const listed = yield* Effect.result(listOpenCode(input.cwd));
+      if (listed._tag === "Failure") {
+        if (input.from === "opencode") return yield* Effect.fail(userError(listed.failure));
+        continue;
+      }
+      const files = listed.success.filter((file) => file.sessionId !== own);
+      if (input.newestOnly) {
+        // Each export starts a process. Stop at the first usable session for build and to.
+        results = [];
+        for (const file of files) {
+          const result = yield* loadOpenCode(file, input.cwd);
+          results.push(result);
+          if (result.kind === "loaded") break;
+        }
+      } else {
+        results = yield* Effect.forEach(files, (file) => loadOpenCode(file, input.cwd), { concurrency: 4 });
+      }
+    } else {
+      const scanned = yield* scanFiles(yield* filesOf(source), { path: input.cwd, source });
+      const files = sessionFiles(source, scanned).filter((file) => file.sessionId !== own);
+      const rollouts = source === "codex" ? yield* codexRolloutPaths() : undefined;
+      results = yield* Effect.forEach(files, (file) => loadSession(file, rollouts), { concurrency: 4 });
+    }
     for (const result of results) {
       if (result.kind === "loaded") loaded.push(result.session);
       if (result.kind === "skipped") {
@@ -459,6 +484,7 @@ export const resolveRef = Effect.fn("discover.resolveRef")(function* (ref: strin
     try: () => parseRef(ref),
     catch: (cause) => userError(cause instanceof Error ? cause.message : String(cause)),
   });
+  if (source === "opencode") return openCodeFile(sessionId);
   const files = yield* filesOf(source);
   const candidates =
     source === "claude"
