@@ -4,7 +4,7 @@ import * as NodePath from "node:path";
 
 import { userError } from "./discover.ts";
 
-export const TARGETS = ["claude", "codex", "pi"] as const;
+export const TARGETS = ["claude", "codex", "pi", "opencode"] as const;
 export type Target = (typeof TARGETS)[number];
 
 // Linux's MAX_ARG_STRLEN: one argument, counting its terminating NUL.
@@ -30,6 +30,7 @@ export function targetArgv(target: Target, context: string, prompt: string): Arr
     );
   }
   // -- stops Pi's option parsing, but Pi still reads an argument that starts with @ as a file. The handoff header comes first, so the message never does.
+  if (target === "opencode") return [target, "--prompt", message];
   return target === "pi" ? [target, "--", message] : [target, message];
 }
 
