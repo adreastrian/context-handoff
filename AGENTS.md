@@ -1,6 +1,6 @@
 # context-handoff
 
-`context-handoff` reads a Claude Code, Codex, Pi, or OpenCode session from disk, keeps the user and assistant messages that fit a 16,000-token budget, and hands them to another of those agents as background context. Sessions from the Claude and Codex desktop apps count too. Inside an agent, the [skill](skills/context-handoff/SKILL.md) runs it. In a terminal, `context-handoff to <cli>` starts the target CLI with the handoff.
+`context-handoff` reads a Claude Code, Codex, Pi, or OpenCode session from disk, keeps the user and assistant messages that fit a 16,000-token budget, and hands them to another of those agents as background context. This includes local sessions from the Claude, Codex, and OpenCode desktop apps. Inside an agent, the [skill](skills/context-handoff/SKILL.md) runs it. In a terminal, `context-handoff to <cli>` starts the target CLI with the handoff.
 
 ## Install for a user
 
@@ -38,7 +38,7 @@ The handoff holds user and assistant messages only. Tool calls, tool output, att
 | Pi | `$PI_CODING_AGENT_SESSION_DIR`, `$PI_CODING_AGENT_DIR/sessions`, or `~/.pi/agent/sessions` |
 | OpenCode 2 | Local sessions from `opencode session list` and `opencode session export` with `--standalone` |
 
-OpenCode requires the CLI on PATH. The adapter filters top-level sessions by exact directory. It uses the session reference for the JSON `file` field. The 32 MiB limit applies to the entire OpenCode export, including tool output.
+OpenCode requires the CLI on PATH. Searching all sources or selecting OpenCode can register the project in its local database even when the project has no sessions. The adapter filters top-level sessions by exact directory. It uses the session reference for the JSON `file` field. The 32 MiB limit applies to the entire OpenCode export, including tool output.
 
 A file-backed session belongs to a directory when one of its records names that directory in its own `cwd` field. For Pi, that record is the session header. Claude Code subagent sessions and Codex subagent rollouts never appear.
 `list`, `build`, and `to` skip the session of the agent that runs them. They find it through `CLAUDE_CODE_SESSION_ID`, `CODEX_THREAD_ID`, `PI_SESSION_ID`, or `OPENCODE_SESSION_ID`.
